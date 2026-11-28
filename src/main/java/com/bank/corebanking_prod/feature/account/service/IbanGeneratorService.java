@@ -1,5 +1,6 @@
 package com.bank.corebanking_prod.feature.account.service;
 
+import com.bank.corebanking_prod.common.validation.iban.TurkishIbanValidator;
 import com.bank.corebanking_prod.feature.account.repository.AccountNumberRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -10,7 +11,6 @@ import java.util.Locale;
 public class IbanGeneratorService {
 
     private static final long MAX_ACCOUNT_NUMBER = 9_999_999_999_999_999L;
-    private static final String TURKEY_COUNTRY_CODE_NUMERIC = "2927";
 
     private final AccountNumberRepository accountNumberRepository;
     private final String bankCode;
@@ -43,23 +43,14 @@ public class IbanGeneratorService {
         String bban = bankCode + "0" + accountNumber;
 
         // IBAN kontrol basamağı hesaplanırken TR00, sayısal olarak 292700 biçiminde sona eklenir.
-        int remainder = calculateMod97(bban + TURKEY_COUNTRY_CODE_NUMERIC + "00");
+        int remainder = TurkishIbanValidator.calculateMod97(bban + TurkishIbanValidator.TURKEY_COUNTRY_CODE_NUMERIC + "00");
         int checkDigits = 98 - remainder;
 
         return String.format(Locale.ROOT, "TR%02d%s", checkDigits, bban);
     }
 
     public boolean isValid(String iban) {
-        if (iban == null || !iban.matches("TR[0-9]{24}")) {
-            return false;
-        }
-
-        // TR ülke kodunu 2927'ye çevirip kontrol basamaklarını sona taşı.
-        String rearranged = iban.substring(4)
-                + TURKEY_COUNTRY_CODE_NUMERIC
-                + iban.substring(2, 4);
-
-        return calculateMod97(rearranged) == 1;
+        return TurkishIbanValidator.isValid(iban);
     }
 
     private void validateBankCode() {
@@ -68,19 +59,5 @@ public class IbanGeneratorService {
                     "Bank code must contain exactly 5 numeric digits."
             );
         }
-    }
-
-    private int calculateMod97(String numericValue) {
-        int remainder = 0;
-
-        for (int i = 0; i < numericValue.length(); i++) {
-            char current = numericValue.charAt(i);
-            if (current < '0' || current > '9') {
-                throw new IllegalArgumentException("MOD-97 input must contain only digits.");
-            }
-            remainder = (remainder * 10 + (current - '0')) % 97;
-        }
-
-        return remainder;
     }
 }

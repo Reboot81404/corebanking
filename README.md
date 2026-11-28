@@ -119,6 +119,28 @@ OPENAPI_PUBLIC=true
 
 `OPENAPI_ENABLED` controls endpoint availability, while `OPENAPI_PUBLIC` controls anonymous access.
 
+## Testing
+
+The test suite is separated into fast unit/slice tests and PostgreSQL integration tests:
+
+### Fast Test Suite
+Runs in-memory and requires no Docker daemon or remote database:
+
+```bash
+./mvnw test
+```
+
+### PostgreSQL Integration Suite
+Validates Flyway migrations, PostgreSQL sequences, pessimistic locking, idempotency concurrency, and double-entry ledger invariants against an isolated PostgreSQL instance.
+
+Requires a running Docker daemon (Testcontainers) or an explicitly configured external PostgreSQL test database (`TEST_DB_URL`, `TEST_DB_USERNAME`, `TEST_DB_PASSWORD`):
+
+```bash
+./mvnw -Ppostgres-integration test
+```
+
+> **Note:** The test datasource will reject any connection targeting `corebanking_prod` to protect production databases.
+
 ## Security Notes
 
 - Never commit database passwords or JWT signing secrets.

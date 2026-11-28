@@ -3,6 +3,8 @@ package com.bank.corebanking_prod.config;
 import com.bank.corebanking_prod.feature.auth.security.JwtAuthenticationFilter;
 import com.bank.corebanking_prod.feature.auth.security.SecurityAccessDeniedHandler;
 import com.bank.corebanking_prod.feature.auth.security.SecurityAuthenticationEntryPoint;
+import com.bank.corebanking_prod.feature.auth.service.JwtTokenService;
+import com.bank.corebanking_prod.feature.auth.service.UserIdentityDetailsService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -26,17 +28,14 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @EnableMethodSecurity
 public class MainConfig {
 
-    private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final SecurityAuthenticationEntryPoint authenticationEntryPoint;
     private final SecurityAccessDeniedHandler accessDeniedHandler;
     private final boolean publicDocumentationEnabled;
 
     public MainConfig(
-            JwtAuthenticationFilter jwtAuthenticationFilter,
             SecurityAuthenticationEntryPoint authenticationEntryPoint,
             SecurityAccessDeniedHandler accessDeniedHandler,
             @Value("${security.public-docs.enabled:false}") boolean publicDocumentationEnabled) {
-        this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.authenticationEntryPoint = authenticationEntryPoint;
         this.accessDeniedHandler = accessDeniedHandler;
         this.publicDocumentationEnabled = publicDocumentationEnabled;
@@ -48,7 +47,15 @@ public class MainConfig {
     }
 
     @Bean
-    public FilterRegistrationBean<JwtAuthenticationFilter> jwtAuthenticationFilterRegistration() {
+    public JwtAuthenticationFilter jwtAuthenticationFilter(
+            JwtTokenService jwtTokenService,
+            UserIdentityDetailsService userDetailsService) {
+        return new JwtAuthenticationFilter(jwtTokenService, userDetailsService);
+    }
+
+    @Bean
+    public FilterRegistrationBean<JwtAuthenticationFilter> jwtAuthenticationFilterRegistration(
+            JwtAuthenticationFilter jwtAuthenticationFilter) {
         FilterRegistrationBean<JwtAuthenticationFilter> registration =
                 new FilterRegistrationBean<>(jwtAuthenticationFilter);
         // The filter is registered inside Spring Security only, not as a second servlet-container filter.
@@ -66,7 +73,9 @@ public class MainConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            JwtAuthenticationFilter jwtAuthenticationFilter) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))

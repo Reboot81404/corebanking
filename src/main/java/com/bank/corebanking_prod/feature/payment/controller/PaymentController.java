@@ -1,10 +1,13 @@
 package com.bank.corebanking_prod.feature.payment.controller;
 
 import com.bank.corebanking_prod.common.exception.BusinessException;
+import com.bank.corebanking_prod.common.exception.IdempotencyConflictException;
 import com.bank.corebanking_prod.feature.auth.security.AuthenticatedUser;
 import com.bank.corebanking_prod.feature.payment.model.dto.TransactionHistoryDto;
 import com.bank.corebanking_prod.feature.payment.service.PaymentService;
+import com.bank.corebanking_prod.feature.payment.util.IdempotencyExceptionClassifier;
 import jakarta.validation.Valid;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -37,8 +40,42 @@ public class PaymentController {
             throw new AccessDeniedException("An authenticated identity is required for transfer processing.");
         }
 
-        TransactionHistoryDto.TransferResponse response = paymentService.transferMoney(
-                request, idempotencyKey.trim(), user.getId());
+        String trimmedKey = idempotencyKey.trim();
+        TransactionHistoryDto.TransferResponse response;
+        try {
+            response = paymentService.transferMoney(request, trimmedKey, user.getId());
+        } catch (DataIntegrityViolationException ex) {
+            if (IdempotencyExceptionClassifier.isIdempotencyConstraintViolation(ex)) {
+                response = recoverDuplicateTransfer(request, trimmedKey, user.getId());
+            } else {
+                throw ex;
+            }
+        }
+
         return ResponseEntity.ok(response);
+    }
+
+    private TransactionHistoryDto.TransferResponse recoverDuplicateTransfer(
+            TransactionHistoryDto.TransferRequest request,
+            String idempotencyKey,
+            Long principalId) {
+        int maxAttempts = 5;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                return paymentService.resolveDuplicateInNewTransaction(request, idempotencyKey, principalId);
+            } catch (IdempotencyConflictException ex) {
+                if (attempt < maxAttempts && ex.getMessage() != null && ex.getMessage().contains("Concurrent transfer conflict")) {
+                    try {
+                        Thread.sleep(30);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw ex;
+                    }
+                    continue;
+                }
+                throw ex;
+            }
+        }
+        return paymentService.resolveDuplicateInNewTransaction(request, idempotencyKey, principalId);
     }
 }

@@ -40,8 +40,8 @@ class PaymentControllerTest {
     @MockitoBean
     private PaymentService paymentService;
 
-    private static final String SENDER_IBAN = "TR100000000000000000000001";
-    private static final String RECEIVER_IBAN = "TR200000000000000000000002";
+    private static final String SENDER_IBAN = "TR200000000000000000000001";
+    private static final String RECEIVER_IBAN = "TR900000000000000000000002";
     private static final String VALID_KEY = "test-idempotency-key-12345";
 
     @Test
@@ -113,5 +113,107 @@ class PaymentControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    @DisplayName("Geçersiz MOD-97 check digit içeren gönderici IBAN'ı HTTP 400 Bad Request dönmeli ve servis çağrılmamalı")
+    void shouldReturnBadRequestWhenSenderIbanChecksumInvalid() throws Exception {
+        // TR10... is structurally 26 chars TR+digits, but fails MOD-97 check
+        TransactionHistoryDto.TransferRequest request = new TransactionHistoryDto.TransferRequest(
+                "TR100000000000000000000001",
+                RECEIVER_IBAN,
+                new BigDecimal("100.00")
+        );
+
+        mockMvc.perform(post("/api/v1/payments/transfer")
+                        .header("Idempotency-Key", VALID_KEY)
+                        .principal(testAuthentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.senderIban").value("Invalid Turkish IBAN check digits."));
+
+        verify(paymentService, org.mockito.Mockito.never()).transferMoney(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Geçersiz MOD-97 check digit içeren alıcı IBAN'ı HTTP 400 Bad Request dönmeli ve servis çağrılmamalı")
+    void shouldReturnBadRequestWhenReceiverIbanChecksumInvalid() throws Exception {
+        TransactionHistoryDto.TransferRequest request = new TransactionHistoryDto.TransferRequest(
+                SENDER_IBAN,
+                "TR200000000000000000000002",
+                new BigDecimal("100.00")
+        );
+
+        mockMvc.perform(post("/api/v1/payments/transfer")
+                        .header("Idempotency-Key", VALID_KEY)
+                        .principal(testAuthentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.validationErrors.receiverIban").value("Invalid Turkish IBAN check digits."));
+
+        verify(paymentService, org.mockito.Mockito.never()).transferMoney(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Eşzamanlı istekte uk_payment_idempotency hatası alındığında resolveDuplicateInNewTransaction ile önbellekteki yanıt dönmeli")
+    void shouldRecoverCachedResponseWhenConcurrentIdempotencyConflictOccurs() throws Exception {
+        TransactionHistoryDto.TransferRequest request = new TransactionHistoryDto.TransferRequest(
+                SENDER_IBAN,
+                RECEIVER_IBAN,
+                new BigDecimal("100.00")
+        );
+
+        TransactionHistoryDto.TransferResponse cachedResponse = new TransactionHistoryDto.TransferResponse(
+                "Transfer is completed.",
+                SENDER_IBAN,
+                RECEIVER_IBAN,
+                new BigDecimal("100.00"),
+                LocalDateTime.now()
+        );
+
+        when(paymentService.transferMoney(any(), eq(VALID_KEY), eq(42L)))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException(
+                        "duplicate key value violates unique constraint \"uk_payment_idempotency\""
+                ));
+        when(paymentService.resolveDuplicateInNewTransaction(any(), eq(VALID_KEY), eq(42L)))
+                .thenReturn(cachedResponse);
+
+        mockMvc.perform(post("/api/v1/payments/transfer")
+                        .header("Idempotency-Key", VALID_KEY)
+                        .principal(testAuthentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Transfer is completed."))
+                .andExpect(jsonPath("$.amount").value(100.00));
+
+        verify(paymentService).resolveDuplicateInNewTransaction(any(), eq(VALID_KEY), eq(42L));
+    }
+
+    @Test
+    @DisplayName("İlişkisiz veritabanı integrity hatası alındığında idempotency recovery yapılmamalı ve hata fırlatılmalı")
+    void shouldNotRecoverWhenUnrelatedDataIntegrityViolationOccurs() throws Exception {
+        TransactionHistoryDto.TransferRequest request = new TransactionHistoryDto.TransferRequest(
+                SENDER_IBAN,
+                RECEIVER_IBAN,
+                new BigDecimal("100.00")
+        );
+
+        when(paymentService.transferMoney(any(), eq(VALID_KEY), eq(42L)))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException(
+                        "foreign key constraint \"fk_accounts_customer\" violation"
+                ));
+
+        mockMvc.perform(post("/api/v1/payments/transfer")
+                        .header("Idempotency-Key", VALID_KEY)
+                        .principal(testAuthentication())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("Database constraint violation."));
+
+        verify(paymentService, org.mockito.Mockito.never()).resolveDuplicateInNewTransaction(any(), any(), any());
     }
 }

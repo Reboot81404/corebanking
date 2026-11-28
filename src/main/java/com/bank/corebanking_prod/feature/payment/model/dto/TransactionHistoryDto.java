@@ -1,6 +1,7 @@
 
 package com.bank.corebanking_prod.feature.payment.model.dto;
 
+import com.bank.corebanking_prod.common.validation.iban.ValidIban;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
@@ -21,6 +22,7 @@ public class TransactionHistoryDto {
                 regexp = "^TR[0-9]{24}$",
                 message = "Sender IBAN must have 26 characters and start with TR."
         )
+        @ValidIban
         private String senderIban;
 
         @NotBlank(message = "Receiver IBAN is required.")
@@ -28,6 +30,7 @@ public class TransactionHistoryDto {
                 regexp = "^TR[0-9]{24}$",
                 message = "Receiver IBAN must have 26 characters and start with TR."
         )
+        @ValidIban
         private String receiverIban;
 
         @NotNull(message = "Transfer amount is required.")

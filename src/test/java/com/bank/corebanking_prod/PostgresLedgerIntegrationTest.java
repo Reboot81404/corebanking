@@ -1,5 +1,6 @@
 package com.bank.corebanking_prod;
 
+import com.bank.corebanking_prod.common.exception.BusinessException;
 import com.bank.corebanking_prod.feature.account.model.entity.AccountEntity;
 import com.bank.corebanking_prod.feature.account.model.enums.Currency;
 import com.bank.corebanking_prod.feature.account.repository.AccountRepository;
@@ -22,26 +23,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.TestPropertySource;
 
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest
-@TestPropertySource(properties = {
-        "spring.datasource.url=${DB_URL:jdbc:postgresql://192.168.1.221:5432/corebanking_prod}",
-        "spring.datasource.driver-class-name=org.postgresql.Driver",
-        "spring.datasource.username=${DB_USERNAME:postgres}",
-        "spring.datasource.password=${DB_PASSWORD:postgres}",
-        "spring.flyway.enabled=true",
-        "spring.flyway.baseline-on-migrate=true",
-        "spring.jpa.hibernate.ddl-auto=validate"
-})
-class PostgresLedgerIntegrationTest {
+class PostgresLedgerIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Autowired
     private PaymentService paymentService;
@@ -72,47 +62,30 @@ class PostgresLedgerIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        CustomerEntity customer = customerRepository.findByTckn("10000000146")
-                .orElseGet(() -> customerRepository.save(new CustomerEntity(
-                        "10000000146",
-                        "Ledger",
-                        "Test",
-                        "ledger.test@example.com",
-                        "05551234567"
-                )));
+        CustomerEntity customer = customerRepository.saveAndFlush(new CustomerEntity(
+                TestFixtureHelper.generateValidTckn(),
+                "Ledger",
+                "Test",
+                TestFixtureHelper.generateUniqueEmail("ledgertest"),
+                "05551234567"
+        ));
 
-        String senderIban = "TR910000000100000000000001";
-        senderAccount = accountRepository.findByIban(senderIban)
-                .orElseGet(() -> {
-                    AccountEntity acc = new AccountEntity();
-                    acc.setCustomer(customer);
-                    acc.setIban(senderIban);
-                    acc.setCurrency(Currency.TRY);
-                    acc.setBalance(new BigDecimal("10000.00"));
-                    AccountEntity saved = accountRepository.save(acc);
-                    ledgerAccountService.getOrCreateCustomerDepositAccount(saved.getId(), saved.getIban(), saved.getCurrency());
-                    return saved;
-                });
-
-        // Ensure sender balance is funded for tests
-        if (senderAccount.getBalance().compareTo(new BigDecimal("1000.00")) < 0) {
-            senderAccount.setBalance(new BigDecimal("10000.00"));
-            accountRepository.save(senderAccount);
-        }
+        String senderIban = TestFixtureHelper.generateValidIban();
+        senderAccount = new AccountEntity();
+        senderAccount.setCustomer(customer);
+        senderAccount.setIban(senderIban);
+        senderAccount.setCurrency(Currency.TRY);
+        senderAccount.setBalance(new BigDecimal("10000.00"));
+        senderAccount = accountRepository.saveAndFlush(senderAccount);
         ledgerAccountService.getOrCreateCustomerDepositAccount(senderAccount.getId(), senderAccount.getIban(), senderAccount.getCurrency());
 
-        String receiverIban = "TR910000000100000000000002";
-        receiverAccount = accountRepository.findByIban(receiverIban)
-                .orElseGet(() -> {
-                    AccountEntity acc = new AccountEntity();
-                    acc.setCustomer(customer);
-                    acc.setIban(receiverIban);
-                    acc.setCurrency(Currency.TRY);
-                    acc.setBalance(new BigDecimal("500.00"));
-                    AccountEntity saved = accountRepository.save(acc);
-                    ledgerAccountService.getOrCreateCustomerDepositAccount(saved.getId(), saved.getIban(), saved.getCurrency());
-                    return saved;
-                });
+        String receiverIban = TestFixtureHelper.generateValidIban();
+        receiverAccount = new AccountEntity();
+        receiverAccount.setCustomer(customer);
+        receiverAccount.setIban(receiverIban);
+        receiverAccount.setCurrency(Currency.TRY);
+        receiverAccount.setBalance(new BigDecimal("500.00"));
+        receiverAccount = accountRepository.saveAndFlush(receiverAccount);
         ledgerAccountService.getOrCreateCustomerDepositAccount(receiverAccount.getId(), receiverAccount.getIban(), receiverAccount.getCurrency());
     }
 
@@ -165,6 +138,82 @@ class PostgresLedgerIntegrationTest {
                 .filter(j -> j.getTransactionHistoryId() != null && j.getTransactionHistoryId().equals(latestHistory.getId()))
                 .count();
         assertEquals(1, journalCount, "Duplicate request must not create second journal entry");
+    }
+
+    @Test
+    @DisplayName("PostgreSQL üzerinde yetersiz bakiyede transaction rollback olmalı, bakiye/history/ledger değişmemeli")
+    void shouldRollbackTransactionOnInsufficientBalance() {
+        BigDecimal initialSenderBalance = senderAccount.getBalance();
+        BigDecimal initialReceiverBalance = receiverAccount.getBalance();
+
+        BigDecimal excessiveAmount = initialSenderBalance.add(new BigDecimal("1000.00"));
+        TransactionHistoryDto.TransferRequest request = new TransactionHistoryDto.TransferRequest(
+                senderAccount.getIban(),
+                receiverAccount.getIban(),
+                excessiveAmount
+        );
+
+        assertThrows(BusinessException.class, () ->
+                paymentService.transferMoney(request, "fail-key-" + UUID.randomUUID())
+        );
+
+        AccountEntity senderAfter = accountRepository.findById(senderAccount.getId()).orElseThrow();
+        AccountEntity receiverAfter = accountRepository.findById(receiverAccount.getId()).orElseThrow();
+
+        assertEquals(0, initialSenderBalance.compareTo(senderAfter.getBalance()), "Gönderici bakiyesi değişmemelidir");
+        assertEquals(0, initialReceiverBalance.compareTo(receiverAfter.getBalance()), "Alıcı bakiyesi değişmemelidir");
+    }
+
+    @Test
+    @DisplayName("SPEC-001: İki hesap arasında karşılıklı eşzamanlı transferlerde deadlock oluşmamalı (lexicographical locking)")
+    void shouldPreventDeadlockUnderBidirectionalConcurrentTransfers() throws Exception {
+        int threads = 2;
+        ExecutorService executor = Executors.newFixedThreadPool(threads);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(threads);
+
+        BigDecimal amount = new BigDecimal("50.00");
+        TransactionHistoryDto.TransferRequest req1 = new TransactionHistoryDto.TransferRequest(
+                senderAccount.getIban(),
+                receiverAccount.getIban(),
+                amount
+        );
+        TransactionHistoryDto.TransferRequest req2 = new TransactionHistoryDto.TransferRequest(
+                receiverAccount.getIban(),
+                senderAccount.getIban(),
+                amount
+        );
+
+        Callable<TransactionHistoryDto.TransferResponse> task1 = () -> {
+            startLatch.await();
+            try {
+                return paymentService.transferMoney(req1, "bidi-key-1-" + UUID.randomUUID());
+            } finally {
+                doneLatch.countDown();
+            }
+        };
+
+        Callable<TransactionHistoryDto.TransferResponse> task2 = () -> {
+            startLatch.await();
+            try {
+                return paymentService.transferMoney(req2, "bidi-key-2-" + UUID.randomUUID());
+            } finally {
+                doneLatch.countDown();
+            }
+        };
+
+        try {
+            Future<TransactionHistoryDto.TransferResponse> f1 = executor.submit(task1);
+            Future<TransactionHistoryDto.TransferResponse> f2 = executor.submit(task2);
+
+            startLatch.countDown();
+            assertTrue(doneLatch.await(10, TimeUnit.SECONDS), "Karşılıklı transferler deadlock olmadan tamamlanmalıdır");
+
+            assertNotNull(f1.get());
+            assertNotNull(f2.get());
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     @Test

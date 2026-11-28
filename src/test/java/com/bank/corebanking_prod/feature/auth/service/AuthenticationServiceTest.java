@@ -181,7 +181,6 @@ class AuthenticationServiceTest {
     @Test
     @DisplayName("Weak passwords are rejected before BCrypt encoding")
     void shouldRejectWeakProvisioningPassword() {
-        when(userIdentityRepository.existsByUsername("staff_one")).thenReturn(false);
         assertThrows(BusinessException.class, () -> authenticationService.provisionUser(
                 "staff_one", "short", UserRole.ADMIN, null
         ));

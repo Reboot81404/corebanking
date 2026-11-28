@@ -112,10 +112,10 @@ class AuthenticationSecurityIntegrationTest {
             });
         }
 
-        accountA = accountRepository.findByIban("TR000000000000000000000001")
-                .orElseGet(() -> saveAccount("TR000000000000000000000001", customerA));
-        accountB = accountRepository.findByIban("TR000000000000000000000002")
-                .orElseGet(() -> saveAccount("TR000000000000000000000002", customerB));
+        accountA = accountRepository.findByIban("TR200000000000000000000001")
+                .orElseGet(() -> saveAccount("TR200000000000000000000001", customerA));
+        accountB = accountRepository.findByIban("TR900000000000000000000002")
+                .orElseGet(() -> saveAccount("TR900000000000000000000002", customerB));
         ledgerAccountService.getOrCreateCustomerDepositAccount(accountA.getId(), accountA.getIban(), accountA.getCurrency());
         ledgerAccountService.getOrCreateCustomerDepositAccount(accountB.getId(), accountB.getIban(), accountB.getCurrency());
     }
