@@ -17,7 +17,7 @@ public class IbanGeneratorService {
 
     public IbanGeneratorService(
             AccountNumberRepository accountNumberRepository,
-            @Value("${banking.iban.bank-code:00000}") String bankCode) {
+            @Value("${banking.iban.bank-code:}") String bankCode) {
         this.accountNumberRepository = accountNumberRepository;
         this.bankCode = bankCode;
     }
@@ -54,10 +54,8 @@ public class IbanGeneratorService {
     }
 
     private void validateBankCode() {
-        if (bankCode == null || !bankCode.matches("[0-9]{5}")) {
-            throw new IllegalArgumentException(
-                    "Bank code must contain exactly 5 numeric digits."
-            );
+        if (bankCode == null || !bankCode.matches("[0-9]{5}") || "00000".equals(bankCode)) {
+            throw new IllegalStateException("A valid BANK_CODE must be configured.");
         }
     }
 }

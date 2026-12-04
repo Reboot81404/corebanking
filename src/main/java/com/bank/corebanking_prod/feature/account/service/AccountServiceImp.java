@@ -81,7 +81,7 @@ public class AccountServiceImp implements AccountService {
     public AccountDto.Response getAccountByIban(String iban) {
         AccountEntity account = accountRepository.findByIban(iban)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "Account not found with IBAN: " + iban
+                        "Account not found."
                 ));
 
         return mapToResponse(account);

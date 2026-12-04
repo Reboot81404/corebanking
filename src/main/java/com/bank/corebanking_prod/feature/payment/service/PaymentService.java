@@ -5,6 +5,8 @@ import com.bank.corebanking_prod.common.exception.IdempotencyConflictException;
 import com.bank.corebanking_prod.common.exception.ResourceNotFoundException;
 import com.bank.corebanking_prod.feature.account.model.entity.AccountEntity;
 import com.bank.corebanking_prod.feature.account.repository.AccountRepository;
+import com.bank.corebanking_prod.feature.audit.model.enums.AuditOutcome;
+import com.bank.corebanking_prod.feature.audit.service.AuditService;
 import com.bank.corebanking_prod.feature.ledger.service.LedgerPostingService;
 import com.bank.corebanking_prod.feature.payment.model.dto.TransactionHistoryDto;
 import com.bank.corebanking_prod.feature.payment.model.entity.PaymentIdempotencyEntity;
@@ -34,6 +36,7 @@ public class PaymentService {
     private final PayloadHashCalculator payloadHashCalculator;
     private final ObjectMapper objectMapper;
     private final LedgerPostingService ledgerPostingService;
+    private final AuditService auditService;
 
     public PaymentService(
             AccountRepository accountRepository,
@@ -41,7 +44,8 @@ public class PaymentService {
             PaymentIdempotencyRepository paymentIdempotencyRepository,
             PayloadHashCalculator payloadHashCalculator,
             ObjectMapper objectMapper,
-            LedgerPostingService ledgerPostingService) {
+            LedgerPostingService ledgerPostingService,
+            AuditService auditService) {
 
         this.accountRepository = accountRepository;
         this.transactionHistoryRepository = transactionHistoryRepository;
@@ -49,6 +53,7 @@ public class PaymentService {
         this.payloadHashCalculator = payloadHashCalculator;
         this.objectMapper = objectMapper;
         this.ledgerPostingService = ledgerPostingService;
+        this.auditService = auditService;
     }
 
     @Transactional
@@ -182,6 +187,16 @@ public class PaymentService {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Failed to serialize response", e);
         }
+
+        auditService.recordInCurrentTransaction(
+                "TRANSFER_COMPLETED",
+                AuditOutcome.SUCCESS,
+                principalId,
+                null,
+                "PAYMENT",
+                String.valueOf(history.getId()),
+                "Transfer completed successfully"
+        );
 
         return response;
     }

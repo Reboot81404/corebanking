@@ -25,6 +25,7 @@ import java.util.stream.Collectors;
 public class LedgerReconciliationServiceImpl implements LedgerReconciliationService {
 
     private static final int RECONCILIATION_BATCH_SIZE = 500;
+    private static final int MAX_REPORT_DETAILS = 100;
 
     private final AccountService accountService;
     private final LedgerAccountRepository ledgerAccountRepository;
@@ -45,6 +46,7 @@ public class LedgerReconciliationServiceImpl implements LedgerReconciliationServ
         int totalAccountsChecked = 0;
         int matchedAccounts = 0;
         int discrepancyCount = 0;
+        boolean detailsTruncated = false;
         List<ReconciliationReportDto.DiscrepancyItem> discrepancies = new ArrayList<>();
         List<Long> missingLedgerAccounts = new ArrayList<>();
 
@@ -88,7 +90,11 @@ public class LedgerReconciliationServiceImpl implements LedgerReconciliationServ
             for (AccountDto.Response account : accounts) {
                 LedgerAccountEntity la = ledgerByBankAccountId.get(account.getId());
                 if (la == null) {
-                    missingLedgerAccounts.add(account.getId());
+                    if (missingLedgerAccounts.size() < MAX_REPORT_DETAILS) {
+                        missingLedgerAccounts.add(account.getId());
+                    } else {
+                        detailsTruncated = true;
+                    }
                     continue;
                 }
 
@@ -111,28 +117,39 @@ public class LedgerReconciliationServiceImpl implements LedgerReconciliationServ
                     matchedAccounts++;
                 } else {
                     discrepancyCount++;
-                    discrepancies.add(new ReconciliationReportDto.DiscrepancyItem(
-                            account.getId(),
-                            account.getIban(),
-                            accountBalance,
-                            ledgerCalculatedBalance,
-                            accountBalance.subtract(ledgerCalculatedBalance)
-                    ));
+                    if (discrepancies.size() < MAX_REPORT_DETAILS) {
+                        discrepancies.add(new ReconciliationReportDto.DiscrepancyItem(
+                                account.getId(),
+                                account.getIban(),
+                                accountBalance,
+                                ledgerCalculatedBalance,
+                                accountBalance.subtract(ledgerCalculatedBalance)
+                        ));
+                    } else {
+                        detailsTruncated = true;
+                    }
                 }
             }
 
             pageNumber++;
         } while (accountPage.hasNext());
 
-        List<Long> unbalancedJournalEntryIds = journalEntryLineRepository.findUnbalancedPostedJournalEntryIds();
+        Page<Long> unbalancedPage = journalEntryLineRepository.findUnbalancedPostedJournalEntryIds(
+                PageRequest.of(0, MAX_REPORT_DETAILS)
+        );
+        if (unbalancedPage.hasNext()) {
+            detailsTruncated = true;
+        }
 
-        return new ReconciliationReportDto(
+        ReconciliationReportDto report = new ReconciliationReportDto(
                 totalAccountsChecked,
                 matchedAccounts,
                 discrepancyCount,
                 discrepancies,
                 missingLedgerAccounts,
-                unbalancedJournalEntryIds
+                unbalancedPage.getContent()
         );
+        report.setDetailsTruncated(detailsTruncated);
+        return report;
     }
 }

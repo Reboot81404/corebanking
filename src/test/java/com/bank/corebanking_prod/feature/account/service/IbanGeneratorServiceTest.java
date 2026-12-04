@@ -27,7 +27,7 @@ class IbanGeneratorServiceTest {
 
     @BeforeEach
     void setUp() {
-        ibanGeneratorService = new IbanGeneratorService(accountNumberRepository, "00000");
+        ibanGeneratorService = new IbanGeneratorService(accountNumberRepository, "12345");
     }
 
     @Test
@@ -39,7 +39,6 @@ class IbanGeneratorServiceTest {
 
         assertEquals(26, iban.length());
         assertTrue(iban.matches("TR[0-9]{24}"));
-        assertEquals("TR71", iban.substring(0, 4));
         assertTrue(ibanGeneratorService.isValid(iban));
     }
 
@@ -77,7 +76,12 @@ class IbanGeneratorServiceTest {
         IbanGeneratorService serviceWithInvalidBankCode =
                 new IbanGeneratorService(accountNumberRepository, "123");
 
-        assertThrows(IllegalArgumentException.class, serviceWithInvalidBankCode::generate);
+        assertThrows(IllegalStateException.class, serviceWithInvalidBankCode::generate);
+
+        IbanGeneratorService serviceWithPlaceholderBankCode =
+                new IbanGeneratorService(accountNumberRepository, "00000");
+
+        assertThrows(IllegalStateException.class, serviceWithPlaceholderBankCode::generate);
     }
 
     @Test

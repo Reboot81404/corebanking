@@ -70,9 +70,16 @@ class PayloadHashCalculatorTest {
         assertDoesNotThrow(() -> calculator.validateKey("VALID_KEY_WITH_UNDERSCORE_12345"));
 
         // Geçersiz anahtarlar
-        assertThrows(BusinessException.class, () -> calculator.validateKey(null));
-        assertThrows(BusinessException.class, () -> calculator.validateKey("short-key"));
-        assertThrows(BusinessException.class, () -> calculator.validateKey("key-with-special!@#$%^"));
-        assertThrows(BusinessException.class, () -> calculator.validateKey("a".repeat(65))); // >64
+        assertThrows(com.bank.corebanking_prod.common.exception.InvalidIdempotencyKeyException.class, () -> calculator.validateKey(null));
+        assertThrows(com.bank.corebanking_prod.common.exception.InvalidIdempotencyKeyException.class, () -> calculator.validateKey("short-key"));
+        assertThrows(com.bank.corebanking_prod.common.exception.InvalidIdempotencyKeyException.class, () -> calculator.validateKey("key-with-special!@#$%^"));
+        assertThrows(com.bank.corebanking_prod.common.exception.InvalidIdempotencyKeyException.class, () -> calculator.validateKey("a".repeat(65))); // >64
+    }
+
+    @Test
+    @DisplayName("Tutar ölçeği 2 ondalık basamağı aştığında ArithmeticException fırlatılmalı")
+    void shouldRejectAmountWithMoreThanTwoDecimals() {
+        assertThrows(ArithmeticException.class, () -> calculator.normalizeAmount(new BigDecimal("10.123")));
+        assertThrows(IllegalArgumentException.class, () -> calculator.normalizeAmount(null));
     }
 }

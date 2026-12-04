@@ -179,10 +179,19 @@ class AuthenticationServiceTest {
     }
 
     @Test
-    @DisplayName("Weak passwords are rejected before BCrypt encoding")
+    @DisplayName("Weak passwords (4, 8, 11 chars) and >72 UTF-8 bytes are rejected before BCrypt encoding")
     void shouldRejectWeakProvisioningPassword() {
         assertThrows(BusinessException.class, () -> authenticationService.provisionUser(
-                "staff_one", "short", UserRole.ADMIN, null
+                "staff_one", "1234", UserRole.ADMIN, null
+        ));
+        assertThrows(BusinessException.class, () -> authenticationService.provisionUser(
+                "staff_one", "12345678", UserRole.ADMIN, null
+        ));
+        assertThrows(BusinessException.class, () -> authenticationService.provisionUser(
+                "staff_one", "12345678901", UserRole.ADMIN, null
+        ));
+        assertThrows(BusinessException.class, () -> authenticationService.provisionUser(
+                "staff_one", "a".repeat(73), UserRole.ADMIN, null
         ));
         verifyNoInteractions(passwordEncoder);
     }

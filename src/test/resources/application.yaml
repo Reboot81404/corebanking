@@ -37,3 +37,7 @@ springdoc:
     enabled: false
   swagger-ui:
     enabled: false
+
+banking:
+  iban:
+    bank-code: "12345"

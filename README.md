@@ -53,7 +53,7 @@ Optional variables:
 |---|---|
 | `JWT_ISSUER` | `corebanking-prod` |
 | `JWT_EXPIRATION_MS` | `900000` |
-| `BANK_CODE` | `00000` |
+| `BANK_CODE` | `No default. Required.` |
 | `OPENAPI_ENABLED` | `false` |
 | `OPENAPI_PUBLIC` | `false` |
 | `LOGIN_MAX_ATTEMPTS` | `10` |

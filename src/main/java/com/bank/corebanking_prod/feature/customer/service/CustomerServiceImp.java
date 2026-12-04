@@ -29,13 +29,13 @@ public class CustomerServiceImp implements CustomerService {
 
         if (customerRepository.existsByTckn(dto.getTckn())) {
             throw new DuplicateResourceException(
-                    "A customer with this TCKN already exists: " + dto.getTckn()
+                    "A customer with the provided identification already exists."
             );
         }
 
         if (customerRepository.existsByEmail(normalizedEmail)) {
             throw new DuplicateResourceException(
-                    "A customer with this email already exists: " + normalizedEmail
+                    "A customer with the provided email already exists."
             );
         }
 
@@ -65,7 +65,7 @@ public class CustomerServiceImp implements CustomerService {
     public CustomerDto.Response getCustomerByTckn(String tckn) {
         CustomerEntity customerEntity = customerRepository.findByTckn(tckn)
                 .orElseThrow(() -> new ResourceNotFoundException(
-                        "Customer not found with TCKN: " + tckn
+                        "Customer not found."
                 ));
 
         return mapToResponseDto(customerEntity);

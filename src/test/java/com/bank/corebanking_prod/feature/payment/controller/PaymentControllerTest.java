@@ -45,7 +45,7 @@ class PaymentControllerTest {
     private static final String VALID_KEY = "test-idempotency-key-12345";
 
     @Test
-    @DisplayName("Idempotency-Key eksik olduğunda HTTP 409 dönmeli (BusinessException)")
+    @DisplayName("Idempotency-Key eksik olduğunda HTTP 400 dönmeli (InvalidIdempotencyKeyException)")
     void shouldReturnBadRequestWhenIdempotencyKeyMissing() throws Exception {
         TransactionHistoryDto.TransferRequest request = new TransactionHistoryDto.TransferRequest(
                 SENDER_IBAN,
@@ -56,7 +56,7 @@ class PaymentControllerTest {
         mockMvc.perform(post("/api/v1/payments/transfer")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isConflict());
+                .andExpect(status().isBadRequest());
     }
 
     @Test

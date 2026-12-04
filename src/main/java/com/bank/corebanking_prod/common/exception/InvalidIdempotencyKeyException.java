@@ -1,0 +1,8 @@
+package com.bank.corebanking_prod.common.exception;
+
+public class InvalidIdempotencyKeyException extends RuntimeException {
+
+    public InvalidIdempotencyKeyException(String message) {
+        super(message);
+    }
+}

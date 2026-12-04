@@ -78,7 +78,7 @@ class LedgerReconciliationServiceTest {
 
         when(journalEntryLineRepository.sumTotalsByLedgerAccountIds(List.of(10L)))
                 .thenReturn(List.of(projection(10L, new BigDecimal("100.00"), new BigDecimal("600.00"))));
-        when(journalEntryLineRepository.findUnbalancedPostedJournalEntryIds()).thenReturn(List.of());
+        when(journalEntryLineRepository.findUnbalancedPostedJournalEntryIds(any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
 
         ReconciliationReportDto report = reconciliationService.reconcileCustomerDeposits();
 
@@ -107,7 +107,7 @@ class LedgerReconciliationServiceTest {
 
         when(journalEntryLineRepository.sumTotalsByLedgerAccountIds(List.of(10L)))
                 .thenReturn(List.of(projection(10L, BigDecimal.ZERO, new BigDecimal("450.00"))));
-        when(journalEntryLineRepository.findUnbalancedPostedJournalEntryIds()).thenReturn(List.of());
+        when(journalEntryLineRepository.findUnbalancedPostedJournalEntryIds(any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
 
         ReconciliationReportDto report = reconciliationService.reconcileCustomerDeposits();
 
@@ -125,7 +125,7 @@ class LedgerReconciliationServiceTest {
         when(accountService.getAccountsPage(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(acc)));
         when(ledgerAccountRepository.findByBankAccountIdIn(List.of(2L))).thenReturn(List.of());
-        when(journalEntryLineRepository.findUnbalancedPostedJournalEntryIds()).thenReturn(List.of());
+        when(journalEntryLineRepository.findUnbalancedPostedJournalEntryIds(any(Pageable.class))).thenReturn(new PageImpl<>(List.of()));
 
         ReconciliationReportDto report = reconciliationService.reconcileCustomerDeposits();
 
@@ -138,7 +138,7 @@ class LedgerReconciliationServiceTest {
     void shouldReportUnbalancedPostedJournalEntries() {
         when(accountService.getAccountsPage(any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of()));
-        when(journalEntryLineRepository.findUnbalancedPostedJournalEntryIds()).thenReturn(List.of(99L));
+        when(journalEntryLineRepository.findUnbalancedPostedJournalEntryIds(any(Pageable.class))).thenReturn(new PageImpl<>(List.of(99L)));
 
         ReconciliationReportDto report = reconciliationService.reconcileCustomerDeposits();
 

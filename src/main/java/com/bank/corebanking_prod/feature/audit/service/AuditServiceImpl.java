@@ -56,7 +56,7 @@ public class AuditServiceImpl implements AuditService {
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional
     public Page<AuditEventDto.Response> searchAuditEvents(
             String eventType,
             AuditOutcome outcome,

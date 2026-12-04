@@ -14,6 +14,7 @@ public class ReconciliationReportDto {
     private List<DiscrepancyItem> discrepancies = new ArrayList<>();
     private List<Long> missingLedgerAccountBankIds = new ArrayList<>();
     private List<Long> unbalancedJournalEntryIds = new ArrayList<>();
+    private boolean detailsTruncated;
 
     public ReconciliationReportDto() {}
 
@@ -97,6 +98,14 @@ public class ReconciliationReportDto {
 
     public void setUnbalancedJournalEntryIds(List<Long> unbalancedJournalEntryIds) {
         this.unbalancedJournalEntryIds = unbalancedJournalEntryIds;
+    }
+
+    public boolean isDetailsTruncated() {
+        return detailsTruncated;
+    }
+
+    public void setDetailsTruncated(boolean detailsTruncated) {
+        this.detailsTruncated = detailsTruncated;
     }
 
     public static class DiscrepancyItem {

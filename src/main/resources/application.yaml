@@ -28,7 +28,7 @@ spring:
 
 banking:
   iban:
-    bank-code: ${BANK_CODE:00000}
+    bank-code: ${BANK_CODE}
 
 jwt:
   # No development or production fallback: startup fails when JWT_SECRET is absent or too short.

@@ -1,7 +1,7 @@
 package com.bank.corebanking_prod.feature.payment.controller;
 
-import com.bank.corebanking_prod.common.exception.BusinessException;
 import com.bank.corebanking_prod.common.exception.IdempotencyConflictException;
+import com.bank.corebanking_prod.common.exception.InvalidIdempotencyKeyException;
 import com.bank.corebanking_prod.feature.auth.security.AuthenticatedUser;
 import com.bank.corebanking_prod.feature.payment.model.dto.TransactionHistoryDto;
 import com.bank.corebanking_prod.feature.payment.service.PaymentService;
@@ -32,7 +32,7 @@ public class PaymentController {
             Authentication authentication) {
 
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
-            throw new BusinessException("Idempotency-Key header is required.");
+            throw new InvalidIdempotencyKeyException("Idempotency-Key header is required.");
         }
 
         if (authentication == null || !(authentication.getPrincipal() instanceof AuthenticatedUser user)

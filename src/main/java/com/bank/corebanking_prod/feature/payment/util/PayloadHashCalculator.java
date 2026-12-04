@@ -1,6 +1,6 @@
 package com.bank.corebanking_prod.feature.payment.util;
 
-import com.bank.corebanking_prod.common.exception.BusinessException;
+import com.bank.corebanking_prod.common.exception.InvalidIdempotencyKeyException;
 import com.bank.corebanking_prod.feature.payment.model.dto.TransactionHistoryDto;
 import org.springframework.stereotype.Component;
 
@@ -19,9 +19,7 @@ public class PayloadHashCalculator {
 
     public void validateKey(String key) {
         if (key == null || !KEY_PATTERN.matcher(key.trim()).matches()) {
-            throw new BusinessException(
-                    "Invalid Idempotency-Key. Key must be between 16 and 64 alphanumeric characters, underscores or hyphens."
-            );
+            throw new InvalidIdempotencyKeyException("Invalid Idempotency-Key format.");
         }
     }
 
@@ -51,9 +49,9 @@ public class PayloadHashCalculator {
 
     public String normalizeAmount(BigDecimal amount) {
         if (amount == null) {
-            return "0.00";
+            throw new IllegalArgumentException("Amount cannot be null.");
         }
-        return amount.setScale(2, RoundingMode.HALF_UP).toPlainString();
+        return amount.setScale(2, RoundingMode.UNNECESSARY).toPlainString();
     }
 
     private String sha256Hex(String input) {

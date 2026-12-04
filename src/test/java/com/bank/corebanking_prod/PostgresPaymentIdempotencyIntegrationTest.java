@@ -1,6 +1,5 @@
 package com.bank.corebanking_prod;
 
-import com.bank.corebanking_prod.common.exception.IdempotencyConflictException;
 import com.bank.corebanking_prod.feature.account.model.entity.AccountEntity;
 import com.bank.corebanking_prod.feature.account.model.enums.Currency;
 import com.bank.corebanking_prod.feature.account.repository.AccountRepository;
@@ -9,37 +8,43 @@ import com.bank.corebanking_prod.feature.auth.model.enums.UserRole;
 import com.bank.corebanking_prod.feature.auth.model.enums.UserStatus;
 import com.bank.corebanking_prod.feature.auth.repository.UserIdentityRepository;
 import com.bank.corebanking_prod.feature.auth.security.AuthenticatedUser;
+import com.bank.corebanking_prod.feature.auth.service.JwtTokenService;
 import com.bank.corebanking_prod.feature.customer.model.entity.CustomerEntity;
 import com.bank.corebanking_prod.feature.customer.repository.CustomerRepository;
 import com.bank.corebanking_prod.feature.ledger.repository.JournalEntryRepository;
 import com.bank.corebanking_prod.feature.ledger.service.LedgerAccountService;
-import com.bank.corebanking_prod.feature.payment.controller.PaymentController;
 import com.bank.corebanking_prod.feature.payment.model.dto.TransactionHistoryDto;
 import com.bank.corebanking_prod.feature.payment.repository.PaymentIdempotencyRepository;
 import com.bank.corebanking_prod.feature.payment.repository.TransactionHistoryRepository;
-import com.bank.corebanking_prod.feature.payment.service.PaymentService;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
-import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@AutoConfigureMockMvc
 class PostgresPaymentIdempotencyIntegrationTest extends AbstractPostgresIntegrationTest {
 
     @Autowired
-    private PaymentService paymentService;
+    private MockMvc mockMvc;
 
     @Autowired
-    private PaymentController paymentController;
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private JwtTokenService jwtTokenService;
 
     @Autowired
     private AccountRepository accountRepository;
@@ -64,8 +69,7 @@ class PostgresPaymentIdempotencyIntegrationTest extends AbstractPostgresIntegrat
 
     private String senderIban;
     private String receiverIban;
-    private Authentication testAuth;
-    private Long testPrincipalId;
+    private String bearerToken;
 
     @BeforeEach
     void setUp() {
@@ -102,16 +106,7 @@ class PostgresPaymentIdempotencyIntegrationTest extends AbstractPostgresIntegrat
                 UserStatus.ACTIVE,
                 null
         ));
-        testPrincipalId = identity.getId();
-        AuthenticatedUser user = new AuthenticatedUser(
-                identity.getId(),
-                identity.getUsername(),
-                "unused",
-                identity.getRole(),
-                null,
-                true
-        );
-        testAuth = new UsernamePasswordAuthenticationToken(user, null, List.of(new SimpleGrantedAuthority("ROLE_BANK_OPERATOR")));
+        bearerToken = "Bearer " + jwtTokenService.generateToken(identity);
     }
 
     @Test
@@ -123,6 +118,7 @@ class PostgresPaymentIdempotencyIntegrationTest extends AbstractPostgresIntegrat
                 receiverIban,
                 new BigDecimal("300.00")
         );
+        String payload = objectMapper.writeValueAsString(request);
 
         int threadCount = 2;
         ExecutorService executor = Executors.newFixedThreadPool(threadCount);
@@ -132,8 +128,14 @@ class PostgresPaymentIdempotencyIntegrationTest extends AbstractPostgresIntegrat
         Callable<TransactionHistoryDto.TransferResponse> task = () -> {
             startLatch.await();
             try {
-                // SPEC-008: HTTP Controller seviyesinde çağırma, manuel try-catch olmadan idempotency recovery
-                return paymentController.transferMoney(idempotencyKey, request, testAuth).getBody();
+                MvcResult result = mockMvc.perform(post("/api/v1/payments/transfer")
+                                .header("Authorization", bearerToken)
+                                .header("Idempotency-Key", idempotencyKey)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(payload))
+                        .andExpect(status().isOk())
+                        .andReturn();
+                return objectMapper.readValue(result.getResponse().getContentAsString(), TransactionHistoryDto.TransferResponse.class);
             } finally {
                 doneLatch.countDown();
             }
@@ -158,11 +160,9 @@ class PostgresPaymentIdempotencyIntegrationTest extends AbstractPostgresIntegrat
             AccountEntity senderAfter = accountRepository.findByIban(senderIban).orElseThrow();
             AccountEntity receiverAfter = accountRepository.findByIban(receiverIban).orElseThrow();
 
-            // 1000 - 300 = 700 olmalı, ASLA 400 olmamalı
             assertEquals(0, new BigDecimal("700.00").compareTo(senderAfter.getBalance()), "Bakiye tam olarak bir kez düşmeliydi");
             assertEquals(0, new BigDecimal("800.00").compareTo(receiverAfter.getBalance()), "Alıcı bakiyesi tam olarak bir kez artmalıydı");
 
-            // Finansal atomisite kontrolleri: 1 history, 1 journal entry, 1 idempotency record
             long historyCount = transactionHistoryRepository.findAll().stream()
                     .filter(h -> h.getSenderIban().equals(senderIban) && h.getReceiverIban().equals(receiverIban))
                     .count();
@@ -178,15 +178,20 @@ class PostgresPaymentIdempotencyIntegrationTest extends AbstractPostgresIntegrat
     }
 
     @Test
-    @DisplayName("PostgreSQL: Aynı key farklı tutarla çağrıldığında IdempotencyConflictException fırlatılmalı")
-    void shouldThrowConflictWhenKeyReusedWithDifferentPayloadOnPostgres() {
+    @DisplayName("PostgreSQL: Aynı key farklı tutarla çağrıldığında HTTP 409 Conflict dönmeli")
+    void shouldThrowConflictWhenKeyReusedWithDifferentPayloadOnPostgres() throws Exception {
         String idempotencyKey = "conflict-key-" + UUID.randomUUID();
         TransactionHistoryDto.TransferRequest req1 = new TransactionHistoryDto.TransferRequest(
                 senderIban,
                 receiverIban,
                 new BigDecimal("100.00")
         );
-        paymentController.transferMoney(idempotencyKey, req1, testAuth);
+        mockMvc.perform(post("/api/v1/payments/transfer")
+                        .header("Authorization", bearerToken)
+                        .header("Idempotency-Key", idempotencyKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req1)))
+                .andExpect(status().isOk());
 
         TransactionHistoryDto.TransferRequest req2 = new TransactionHistoryDto.TransferRequest(
                 senderIban,
@@ -194,9 +199,12 @@ class PostgresPaymentIdempotencyIntegrationTest extends AbstractPostgresIntegrat
                 new BigDecimal("200.00")
         );
 
-        assertThrows(IdempotencyConflictException.class, () ->
-                paymentController.transferMoney(idempotencyKey, req2, testAuth)
-        );
+        mockMvc.perform(post("/api/v1/payments/transfer")
+                        .header("Authorization", bearerToken)
+                        .header("Idempotency-Key", idempotencyKey)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req2)))
+                .andExpect(status().isConflict());
 
         AccountEntity senderAfter = accountRepository.findByIban(senderIban).orElseThrow();
         assertEquals(0, new BigDecimal("900.00").compareTo(senderAfter.getBalance()), "İkinci transfer bakiyeyi değiştirmemelidir");

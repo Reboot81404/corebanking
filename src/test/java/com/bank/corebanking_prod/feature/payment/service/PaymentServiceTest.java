@@ -48,6 +48,9 @@ class PaymentServiceTest {
     @Mock
     private LedgerPostingService ledgerPostingService;
 
+    @Mock
+    private com.bank.corebanking_prod.feature.audit.service.AuditService auditService;
+
     @Spy
     private PayloadHashCalculator payloadHashCalculator = new PayloadHashCalculator();
 
@@ -71,7 +74,8 @@ class PaymentServiceTest {
                 paymentIdempotencyRepository,
                 payloadHashCalculator,
                 objectMapper,
-                ledgerPostingService
+                ledgerPostingService,
+                auditService
         );
 
         senderAccount = new AccountEntity();
@@ -231,7 +235,7 @@ class PaymentServiceTest {
         );
 
         assertThrows(
-                BusinessException.class,
+                com.bank.corebanking_prod.common.exception.InvalidIdempotencyKeyException.class,
                 () -> paymentService.transferMoney(request, "short")
         );
     }
@@ -283,6 +287,7 @@ class PaymentServiceTest {
         verify(accountRepository, never()).save(any());
         verify(transactionHistoryRepository, never()).save(any());
         verify(paymentIdempotencyRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(auditService);
     }
 
     @Test
@@ -342,6 +347,7 @@ class PaymentServiceTest {
         assertEquals("Sender account not found.", exception.getMessage());
         verify(transactionHistoryRepository, never()).save(any());
         verify(paymentIdempotencyRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(auditService);
     }
 
     @Test
@@ -368,5 +374,6 @@ class PaymentServiceTest {
         verify(accountRepository, never()).save(any());
         verify(transactionHistoryRepository, never()).save(any());
         verify(paymentIdempotencyRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(auditService);
     }
 }
