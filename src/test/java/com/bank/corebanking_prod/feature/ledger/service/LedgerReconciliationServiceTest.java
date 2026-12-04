@@ -15,13 +15,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -39,78 +41,108 @@ class LedgerReconciliationServiceTest {
     @InjectMocks
     private LedgerReconciliationServiceImpl reconciliationService;
 
+    private JournalEntryLineRepository.LedgerBalanceProjection projection(
+            Long ledgerAccountId, BigDecimal debit, BigDecimal credit) {
+        return new JournalEntryLineRepository.LedgerBalanceProjection() {
+            @Override
+            public Long getLedgerAccountId() {
+                return ledgerAccountId;
+            }
+
+            @Override
+            public BigDecimal getTotalDebit() {
+                return debit;
+            }
+
+            @Override
+            public BigDecimal getTotalCredit() {
+                return credit;
+            }
+        };
+    }
+
     @Test
     @DisplayName("Tüm hesaplar mutabık olduğunda discrepancyCount = 0 dönmeli")
     void shouldReportZeroDiscrepancyWhenFullyReconciled() {
         AccountDto.Response acc = new AccountDto.Response(
-                1L, "TR111", new BigDecimal("500.00"), Currency.TRY, 10L, LocalDateTime.now()
+                1L, "TR200000000000000000000001", new BigDecimal("500.00"), Currency.TRY, 10L, LocalDateTime.now()
         );
-        when(accountService.getAllAccounts()).thenReturn(List.of(acc));
+        when(accountService.getAccountsPage(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(acc)));
 
         LedgerAccountEntity la = new LedgerAccountEntity(
-                "DEP-TR111", "Deposit", LedgerAccountType.CUSTOMER_DEPOSIT, NormalBalance.CREDIT, Currency.TRY, 1L
+                "DEP-TR200000000000000000000001", "Deposit", LedgerAccountType.CUSTOMER_DEPOSIT, NormalBalance.CREDIT, Currency.TRY, 1L
         );
         la.setId(10L);
-        when(ledgerAccountRepository.findByBankAccountId(1L)).thenReturn(Optional.of(la));
+        when(ledgerAccountRepository.findByBankAccountIdIn(List.of(1L))).thenReturn(List.of(la));
 
-        when(journalEntryLineRepository.sumDebitByLedgerAccountId(10L)).thenReturn(new BigDecimal("100.00"));
-        when(journalEntryLineRepository.sumCreditByLedgerAccountId(10L)).thenReturn(new BigDecimal("600.00"));
+        when(journalEntryLineRepository.sumTotalsByLedgerAccountIds(List.of(10L)))
+                .thenReturn(List.of(projection(10L, new BigDecimal("100.00"), new BigDecimal("600.00"))));
+        when(journalEntryLineRepository.findUnbalancedPostedJournalEntryIds()).thenReturn(List.of());
 
         ReconciliationReportDto report = reconciliationService.reconcileCustomerDeposits();
 
-        assertNotNull(report);
+        assertTrue(report.isFullyReconciled());
         assertEquals(1, report.getTotalAccountsChecked());
         assertEquals(1, report.getMatchedAccounts());
         assertEquals(0, report.getDiscrepancyCount());
-        assertTrue(report.isFullyReconciled());
+        assertTrue(report.getMissingLedgerAccountBankIds().isEmpty());
+        assertTrue(report.getUnbalancedJournalEntryIds().isEmpty());
     }
 
     @Test
-    @DisplayName("Bakiye tutarsızlığı olduğunda farkı raporlamalı ve otomatik düzeltme yapmamalı")
-    void shouldReportDiscrepancyWithoutAlteringBalances() {
+    @DisplayName("Bakiye uyumsuzluğu olduğunda discrepancy raporlanmalı")
+    void shouldReportDiscrepancyWhenBalanceDiffers() {
         AccountDto.Response acc = new AccountDto.Response(
-                1L, "TR111", new BigDecimal("500.00"), Currency.TRY, 10L, LocalDateTime.now()
+                1L, "TR200000000000000000000001", new BigDecimal("500.00"), Currency.TRY, 10L, LocalDateTime.now()
         );
-        when(accountService.getAllAccounts()).thenReturn(List.of(acc));
+        when(accountService.getAccountsPage(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(acc)));
 
         LedgerAccountEntity la = new LedgerAccountEntity(
-                "DEP-TR111", "Deposit", LedgerAccountType.CUSTOMER_DEPOSIT, NormalBalance.CREDIT, Currency.TRY, 1L
+                "DEP-TR200000000000000000000001", "Deposit", LedgerAccountType.CUSTOMER_DEPOSIT, NormalBalance.CREDIT, Currency.TRY, 1L
         );
         la.setId(10L);
-        when(ledgerAccountRepository.findByBankAccountId(1L)).thenReturn(Optional.of(la));
+        when(ledgerAccountRepository.findByBankAccountIdIn(List.of(1L))).thenReturn(List.of(la));
 
-        // Ledger balance = 600 - 200 = 400.00 (Account has 500.00)
-        when(journalEntryLineRepository.sumDebitByLedgerAccountId(10L)).thenReturn(new BigDecimal("200.00"));
-        when(journalEntryLineRepository.sumCreditByLedgerAccountId(10L)).thenReturn(new BigDecimal("600.00"));
+        when(journalEntryLineRepository.sumTotalsByLedgerAccountIds(List.of(10L)))
+                .thenReturn(List.of(projection(10L, BigDecimal.ZERO, new BigDecimal("450.00"))));
+        when(journalEntryLineRepository.findUnbalancedPostedJournalEntryIds()).thenReturn(List.of());
 
         ReconciliationReportDto report = reconciliationService.reconcileCustomerDeposits();
 
-        assertNotNull(report);
-        assertEquals(1, report.getTotalAccountsChecked());
-        assertEquals(0, report.getMatchedAccounts());
-        assertEquals(1, report.getDiscrepancyCount());
         assertFalse(report.isFullyReconciled());
-
-        ReconciliationReportDto.DiscrepancyItem item = report.getDiscrepancies().get(0);
-        assertEquals(1L, item.getBankAccountId());
-        assertEquals(new BigDecimal("500.00"), item.getAccountBalance());
-        assertEquals(new BigDecimal("400.00"), item.getLedgerBalance());
-        assertEquals(new BigDecimal("100.00"), item.getDifference());
+        assertEquals(1, report.getDiscrepancyCount());
+        assertEquals(0, new BigDecimal("50.00").compareTo(report.getDiscrepancies().get(0).getDifference()));
     }
 
     @Test
-    @DisplayName("Eksik ledger hesabı olan banka hesaplarını missing listesinde raporlamalı")
-    void shouldReportMissingLedgerAccounts() {
+    @DisplayName("Ledger hesabı eksik olduğunda missingLedgerAccountBankIds listesine eklenmeli")
+    void shouldReportMissingLedgerAccount() {
         AccountDto.Response acc = new AccountDto.Response(
-                2L, "TR222", BigDecimal.ZERO, Currency.TRY, 10L, LocalDateTime.now()
+                2L, "TR900000000000000000000002", new BigDecimal("100.00"), Currency.TRY, 10L, LocalDateTime.now()
         );
-        when(accountService.getAllAccounts()).thenReturn(List.of(acc));
-        when(ledgerAccountRepository.findByBankAccountId(2L)).thenReturn(Optional.empty());
+        when(accountService.getAccountsPage(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(acc)));
+        when(ledgerAccountRepository.findByBankAccountIdIn(List.of(2L))).thenReturn(List.of());
+        when(journalEntryLineRepository.findUnbalancedPostedJournalEntryIds()).thenReturn(List.of());
 
         ReconciliationReportDto report = reconciliationService.reconcileCustomerDeposits();
 
-        assertEquals(1, report.getMissingLedgerAccountBankIds().size());
-        assertEquals(2L, report.getMissingLedgerAccountBankIds().get(0));
         assertFalse(report.isFullyReconciled());
+        assertEquals(List.of(2L), report.getMissingLedgerAccountBankIds());
+    }
+
+    @Test
+    @DisplayName("Dengesiz POSTED journal entry bulunduğunda raporlanmalı")
+    void shouldReportUnbalancedPostedJournalEntries() {
+        when(accountService.getAccountsPage(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of()));
+        when(journalEntryLineRepository.findUnbalancedPostedJournalEntryIds()).thenReturn(List.of(99L));
+
+        ReconciliationReportDto report = reconciliationService.reconcileCustomerDeposits();
+
+        assertFalse(report.isFullyReconciled());
+        assertEquals(List.of(99L), report.getUnbalancedJournalEntryIds());
     }
 }

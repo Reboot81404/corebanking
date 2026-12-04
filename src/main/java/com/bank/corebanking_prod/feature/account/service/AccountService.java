@@ -16,6 +16,8 @@ public interface AccountService {
 
     java.util.List<AccountDto.Response> getAllAccounts();
 
+    Page<AccountDto.Response> getAccountsPage(Pageable pageable);
+
     boolean accountBelongsToCustomer(Long accountId, Long customerId);
 
     boolean accountWithIbanBelongsToCustomer(String iban, Long customerId);

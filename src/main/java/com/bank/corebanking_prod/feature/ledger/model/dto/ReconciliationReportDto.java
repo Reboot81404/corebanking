@@ -13,6 +13,7 @@ public class ReconciliationReportDto {
     private int discrepancyCount;
     private List<DiscrepancyItem> discrepancies = new ArrayList<>();
     private List<Long> missingLedgerAccountBankIds = new ArrayList<>();
+    private List<Long> unbalancedJournalEntryIds = new ArrayList<>();
 
     public ReconciliationReportDto() {}
 
@@ -22,15 +23,28 @@ public class ReconciliationReportDto {
             int discrepancyCount,
             List<DiscrepancyItem> discrepancies,
             List<Long> missingLedgerAccountBankIds) {
+        this(totalAccountsChecked, matchedAccounts, discrepancyCount, discrepancies, missingLedgerAccountBankIds, new ArrayList<>());
+    }
+
+    public ReconciliationReportDto(
+            int totalAccountsChecked,
+            int matchedAccounts,
+            int discrepancyCount,
+            List<DiscrepancyItem> discrepancies,
+            List<Long> missingLedgerAccountBankIds,
+            List<Long> unbalancedJournalEntryIds) {
         this.totalAccountsChecked = totalAccountsChecked;
         this.matchedAccounts = matchedAccounts;
         this.discrepancyCount = discrepancyCount;
         this.discrepancies = discrepancies;
         this.missingLedgerAccountBankIds = missingLedgerAccountBankIds;
+        this.unbalancedJournalEntryIds = unbalancedJournalEntryIds != null ? unbalancedJournalEntryIds : new ArrayList<>();
     }
 
     public boolean isFullyReconciled() {
-        return discrepancyCount == 0 && missingLedgerAccountBankIds.isEmpty();
+        return discrepancyCount == 0
+                && missingLedgerAccountBankIds.isEmpty()
+                && unbalancedJournalEntryIds.isEmpty();
     }
 
     public LocalDateTime getTimestamp() {
@@ -75,6 +89,14 @@ public class ReconciliationReportDto {
 
     public void setMissingLedgerAccountBankIds(List<Long> missingLedgerAccountBankIds) {
         this.missingLedgerAccountBankIds = missingLedgerAccountBankIds;
+    }
+
+    public List<Long> getUnbalancedJournalEntryIds() {
+        return unbalancedJournalEntryIds;
+    }
+
+    public void setUnbalancedJournalEntryIds(List<Long> unbalancedJournalEntryIds) {
+        this.unbalancedJournalEntryIds = unbalancedJournalEntryIds;
     }
 
     public static class DiscrepancyItem {

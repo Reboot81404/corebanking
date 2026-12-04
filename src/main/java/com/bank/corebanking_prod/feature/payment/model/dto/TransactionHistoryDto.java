@@ -146,4 +146,96 @@ public class TransactionHistoryDto {
             this.timestamp = timestamp;
         }
     }
+
+    public enum TransactionDirection {
+        ALL,
+        DEBIT,
+        CREDIT
+    }
+
+    public static class TransactionItemResponse {
+
+        private Long transactionId;
+        private String operationType;
+        private String direction;
+        private BigDecimal amount;
+        private String currency;
+        private LocalDateTime timestamp;
+        private String counterpartyIban;
+
+        public TransactionItemResponse() {}
+
+        public TransactionItemResponse(
+                Long transactionId,
+                String operationType,
+                String direction,
+                BigDecimal amount,
+                String currency,
+                LocalDateTime timestamp,
+                String counterpartyIban) {
+            this.transactionId = transactionId;
+            this.operationType = operationType;
+            this.direction = direction;
+            this.amount = amount;
+            this.currency = currency;
+            this.timestamp = timestamp;
+            this.counterpartyIban = counterpartyIban;
+        }
+
+        public Long getTransactionId() {
+            return transactionId;
+        }
+
+        public void setTransactionId(Long transactionId) {
+            this.transactionId = transactionId;
+        }
+
+        public String getOperationType() {
+            return operationType;
+        }
+
+        public void setOperationType(String operationType) {
+            this.operationType = operationType;
+        }
+
+        public String getDirection() {
+            return direction;
+        }
+
+        public void setDirection(String direction) {
+            this.direction = direction;
+        }
+
+        public BigDecimal getAmount() {
+            return amount;
+        }
+
+        public void setAmount(BigDecimal amount) {
+            this.amount = amount;
+        }
+
+        public String getCurrency() {
+            return currency;
+        }
+
+        public void setCurrency(String currency) {
+            this.currency = currency;
+        }
+
+        public LocalDateTime getTimestamp() {
+            return timestamp;
+        }
+
+        public void setTimestamp(LocalDateTime timestamp) {
+            this.timestamp = timestamp;
+        }
+
+        public String getCounterpartyIban() {
+            return counterpartyIban;
+        }
+
+        public void setCounterpartyIban(String counterpartyIban) {
+            this.counterpartyIban = counterpartyIban;
+        }
+    }
 }

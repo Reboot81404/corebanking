@@ -7,16 +7,24 @@ import com.bank.corebanking_prod.feature.ledger.model.dto.ReconciliationReportDt
 import com.bank.corebanking_prod.feature.ledger.model.entity.LedgerAccountEntity;
 import com.bank.corebanking_prod.feature.ledger.repository.JournalEntryLineRepository;
 import com.bank.corebanking_prod.feature.ledger.repository.LedgerAccountRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 public class LedgerReconciliationServiceImpl implements LedgerReconciliationService {
+
+    private static final int RECONCILIATION_BATCH_SIZE = 500;
 
     private final AccountService accountService;
     private final LedgerAccountRepository ledgerAccountRepository;
@@ -32,55 +40,99 @@ public class LedgerReconciliationServiceImpl implements LedgerReconciliationServ
     }
 
     @Override
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public ReconciliationReportDto reconcileCustomerDeposits() {
-        List<AccountDto.Response> accounts = accountService.getAllAccounts();
-
+        int totalAccountsChecked = 0;
         int matchedAccounts = 0;
         int discrepancyCount = 0;
         List<ReconciliationReportDto.DiscrepancyItem> discrepancies = new ArrayList<>();
         List<Long> missingLedgerAccounts = new ArrayList<>();
 
-        for (AccountDto.Response account : accounts) {
-            Optional<LedgerAccountEntity> optLedger = ledgerAccountRepository.findByBankAccountId(account.getId());
-            if (optLedger.isEmpty()) {
-                missingLedgerAccounts.add(account.getId());
-                continue;
-            }
+        int pageNumber = 0;
+        Page<AccountDto.Response> accountPage;
 
-            LedgerAccountEntity la = optLedger.get();
-            BigDecimal totalDebit = journalEntryLineRepository.sumDebitByLedgerAccountId(la.getId());
-            BigDecimal totalCredit = journalEntryLineRepository.sumCreditByLedgerAccountId(la.getId());
-
-            BigDecimal ledgerCalculatedBalance = LedgerDomainValidator.calculateAccountBalance(
-                    la.getAccountType(),
-                    la.getNormalBalance(),
-                    totalDebit,
-                    totalCredit
+        do {
+            accountPage = accountService.getAccountsPage(
+                    PageRequest.of(pageNumber, RECONCILIATION_BATCH_SIZE, Sort.by("id").ascending())
             );
-
-            BigDecimal accountBalance = account.getBalance() != null ? account.getBalance() : BigDecimal.ZERO;
-
-            if (ledgerCalculatedBalance.compareTo(accountBalance) == 0) {
-                matchedAccounts++;
-            } else {
-                discrepancyCount++;
-                discrepancies.add(new ReconciliationReportDto.DiscrepancyItem(
-                        account.getId(),
-                        account.getIban(),
-                        accountBalance,
-                        ledgerCalculatedBalance,
-                        accountBalance.subtract(ledgerCalculatedBalance)
-                ));
+            List<AccountDto.Response> accounts = accountPage.getContent();
+            if (accounts.isEmpty()) {
+                break;
             }
-        }
+
+            totalAccountsChecked += accounts.size();
+
+            List<Long> bankAccountIds = accounts.stream()
+                    .map(AccountDto.Response::getId)
+                    .toList();
+
+            Map<Long, LedgerAccountEntity> ledgerByBankAccountId = ledgerAccountRepository
+                    .findByBankAccountIdIn(bankAccountIds)
+                    .stream()
+                    .collect(Collectors.toMap(LedgerAccountEntity::getBankAccountId, Function.identity()));
+
+            List<Long> ledgerAccountIds = ledgerByBankAccountId.values().stream()
+                    .map(LedgerAccountEntity::getId)
+                    .toList();
+
+            Map<Long, JournalEntryLineRepository.LedgerBalanceProjection> totalsByLedgerId =
+                    ledgerAccountIds.isEmpty()
+                            ? Map.of()
+                            : journalEntryLineRepository.sumTotalsByLedgerAccountIds(ledgerAccountIds)
+                                    .stream()
+                                    .collect(Collectors.toMap(
+                                            JournalEntryLineRepository.LedgerBalanceProjection::getLedgerAccountId,
+                                            Function.identity()
+                                    ));
+
+            for (AccountDto.Response account : accounts) {
+                LedgerAccountEntity la = ledgerByBankAccountId.get(account.getId());
+                if (la == null) {
+                    missingLedgerAccounts.add(account.getId());
+                    continue;
+                }
+
+                JournalEntryLineRepository.LedgerBalanceProjection totals = totalsByLedgerId.get(la.getId());
+                BigDecimal totalDebit = totals != null && totals.getTotalDebit() != null
+                        ? totals.getTotalDebit() : BigDecimal.ZERO;
+                BigDecimal totalCredit = totals != null && totals.getTotalCredit() != null
+                        ? totals.getTotalCredit() : BigDecimal.ZERO;
+
+                BigDecimal ledgerCalculatedBalance = LedgerDomainValidator.calculateAccountBalance(
+                        la.getAccountType(),
+                        la.getNormalBalance(),
+                        totalDebit,
+                        totalCredit
+                );
+
+                BigDecimal accountBalance = account.getBalance() != null ? account.getBalance() : BigDecimal.ZERO;
+
+                if (ledgerCalculatedBalance.compareTo(accountBalance) == 0) {
+                    matchedAccounts++;
+                } else {
+                    discrepancyCount++;
+                    discrepancies.add(new ReconciliationReportDto.DiscrepancyItem(
+                            account.getId(),
+                            account.getIban(),
+                            accountBalance,
+                            ledgerCalculatedBalance,
+                            accountBalance.subtract(ledgerCalculatedBalance)
+                    ));
+                }
+            }
+
+            pageNumber++;
+        } while (accountPage.hasNext());
+
+        List<Long> unbalancedJournalEntryIds = journalEntryLineRepository.findUnbalancedPostedJournalEntryIds();
 
         return new ReconciliationReportDto(
-                accounts.size(),
+                totalAccountsChecked,
                 matchedAccounts,
                 discrepancyCount,
                 discrepancies,
-                missingLedgerAccounts
+                missingLedgerAccounts,
+                unbalancedJournalEntryIds
         );
     }
 }

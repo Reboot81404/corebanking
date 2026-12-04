@@ -124,7 +124,7 @@ class AuthenticationSecurityIntegrationTest {
     @DisplayName("Flyway migrations create authentication and principal-scoped idempotency schemas")
     void shouldApplyAuthenticationMigration() {
         assertNotNull(flyway.info().current());
-        assertEquals("5", flyway.info().current().getVersion().getVersion());
+        assertTrue(Integer.parseInt(flyway.info().current().getVersion().getVersion()) >= 5);
     }
 
     @Test

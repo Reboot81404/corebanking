@@ -6,6 +6,7 @@ import com.bank.corebanking_prod.feature.ledger.model.enums.LedgerAccountType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -15,6 +16,8 @@ public interface LedgerAccountRepository extends JpaRepository<LedgerAccountEnti
     Optional<LedgerAccountEntity> findByAccountCode(String accountCode);
 
     Optional<LedgerAccountEntity> findByBankAccountId(Long bankAccountId);
+
+    List<LedgerAccountEntity> findByBankAccountIdIn(Collection<Long> bankAccountIds);
 
     Optional<LedgerAccountEntity> findByAccountTypeAndCurrency(LedgerAccountType accountType, Currency currency);
 

@@ -105,6 +105,13 @@ public class AccountServiceImp implements AccountService {
                 .toList();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public Page<AccountDto.Response> getAccountsPage(Pageable pageable) {
+        return accountRepository.findAll(pageable)
+                .map(this::mapToResponse);
+    }
+
 
     @Override
     @Transactional(readOnly = true)
